@@ -1,0 +1,11 @@
+.DS_Store
+.sparkle/
+*.dmg
+dist/
+DerivedData/
+**/xcuserdata/
+*.xcuserstate
+.idea/
+.build/
+.swiftpm/
+AgentStores/

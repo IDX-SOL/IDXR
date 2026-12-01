@@ -1,0 +1,46 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-14
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+
+      - name: Build update package
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+          GITHUB_REPO: ${{ github.repository }}
+          UPDATE_OUT_DIR: ${{ github.workspace }}/dist/update
+          CODE_SIGN_IDENTITY: "-"
+        run: |
+          chmod +x scripts/make-update.sh
+          scripts/make-update.sh
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#v}"
+          ZIP="dist/update/IDXR-${VERSION}.zip"
+          APPCAST="dist/update/appcast.xml"
+          test -f "$ZIP"
+          test -f "$APPCAST"
+          gh release create "$TAG" \
+            --title "IDXR $VERSION" \
+            --notes "IDXR $VERSION. Install from the DMG for first-time setup, or press Update in the app sidebar." \
+            "$ZIP" \
+            "$APPCAST" \
+            || gh release upload "$TAG" "$ZIP" "$APPCAST" --clobber

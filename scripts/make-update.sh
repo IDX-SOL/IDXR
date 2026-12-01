@@ -23,19 +23,30 @@ fi
 
 mkdir -p "$OUT" "$TOOLS"
 
+echo "Resolving packages..."
+xcodebuild \
+  -project "$ROOT/IDXR.xcodeproj" \
+  -scheme IDXR \
+  -configuration Release \
+  -derivedDataPath "$DERIVED" \
+  -resolvePackageDependencies
+
 echo "Building IDXR (Release)..."
 xcodebuild \
   -project "$ROOT/IDXR.xcodeproj" \
   -scheme IDXR \
   -configuration Release \
   -derivedDataPath "$DERIVED" \
-  -resolvePackageDependencies \
   build \
   CODE_SIGN_IDENTITY="${CODE_SIGN_IDENTITY:--}" \
   CODE_SIGN_STYLE=Manual \
   DEVELOPMENT_TEAM= \
-  OTHER_CODE_SIGN_FLAGS="--timestamp=none" \
-  -quiet
+  OTHER_CODE_SIGN_FLAGS="--timestamp=none"
+
+if [[ ! -d "$APP" ]]; then
+  echo "Build failed: missing $APP" >&2
+  exit 1
+fi
 
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")"
 BUILD="$(/usr/bin/plutil -extract CFBundleVersion raw "$APP/Contents/Info.plist")"

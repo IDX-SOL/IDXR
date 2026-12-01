@@ -71,6 +71,9 @@ struct RootView: View {
         }
         .environmentObject(session)
         .frame(minWidth: 860, minHeight: 520)
+        .onAppear {
+            updater.checkInBackground()
+        }
         .onChange(of: section) { _, newValue in
             switch newValue {
             case .notes:
@@ -102,7 +105,9 @@ struct RootView: View {
             }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase != .active {
+            if phase == .active {
+                updater.checkInBackground()
+            } else {
                 notes.flushSave()
                 TasksStore.shared.flush()
             }

@@ -12,6 +12,7 @@ final class UpdaterService: NSObject, ObservableObject {
 
     private var updaterController: SPUStandardUpdaterController!
     private var canCheckCancellable: AnyCancellable?
+    private var checkingOnLaunch = false
 
     private override init() {
         super.init()
@@ -25,10 +26,23 @@ final class UpdaterService: NSObject, ObservableObject {
             .sink { [weak self] value in
                 self?.canCheckForUpdates = value
             }
+        // Sparkle's timer alone is not enough — probe as soon as the updater is ready.
+        DispatchQueue.main.async { [weak self] in
+            self?.checkInBackground()
+        }
+    }
+
+    /// Silent feed check used on launch / when the window becomes active.
+    func checkInBackground() {
+        guard !isInstalling else { return }
+        let updater = updaterController.updater
+        guard !updater.sessionInProgress else { return }
+        checkingOnLaunch = true
+        updater.checkForUpdatesInBackground()
     }
 
     func checkForUpdates() {
-        guard canCheckForUpdates else { return }
+        guard canCheckForUpdates || updateAvailable else { return }
         isInstalling = true
         updaterController.checkForUpdates(nil)
     }
@@ -38,12 +52,21 @@ extension UpdaterService: SPUUpdaterDelegate {
     nonisolated func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
         Task { @MainActor in
             self.updateAvailable = true
+            self.checkingOnLaunch = false
         }
     }
 
     nonisolated func updaterDidNotFindUpdate(_ updater: SPUUpdater, error: any Error) {
         Task { @MainActor in
             self.updateAvailable = false
+            self.checkingOnLaunch = false
+        }
+    }
+
+    nonisolated func updaterDidNotFindUpdate(_ updater: SPUUpdater) {
+        Task { @MainActor in
+            self.updateAvailable = false
+            self.checkingOnLaunch = false
         }
     }
 }
@@ -55,9 +78,21 @@ extension UpdaterService: SPUStandardUserDriverDelegate {
     ) -> Bool {
         Task { @MainActor in
             self.updateAvailable = true
+            self.checkingOnLaunch = false
         }
-        // Keep the alert off scheduled checks; the sidebar Update button starts install.
+        // Sidebar Update button owns the install UI.
         return false
+    }
+
+    nonisolated func standardUserDriverWillHandleShowingUpdate(
+        _ handleShowingUpdate: Bool,
+        forUpdate update: SUAppcastItem,
+        state: SPUUserUpdateState
+    ) {
+        Task { @MainActor in
+            self.updateAvailable = true
+            self.checkingOnLaunch = false
+        }
     }
 
     nonisolated func standardUserDriverWillFinishUpdateSession() {

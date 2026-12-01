@@ -48,6 +48,11 @@ if [[ ! -d "$APP" ]]; then
   exit 1
 fi
 
+echo "Re-signing Sparkle with ${CODE_SIGN_IDENTITY:--}..."
+CODE_SIGN_IDENTITY="${CODE_SIGN_IDENTITY:--}" \
+CODE_SIGN_ENTITLEMENTS="$ROOT/IDXR/IDXR.entitlements" \
+  "$ROOT/scripts/resign-sparkle.sh" "$APP"
+
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")"
 BUILD="$(/usr/bin/plutil -extract CFBundleVersion raw "$APP/Contents/Info.plist")"
 ZIP_NAME="IDXR-$VERSION.zip"

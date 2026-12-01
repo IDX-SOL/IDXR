@@ -14,6 +14,10 @@ xcodebuild \
   build \
   -quiet
 
+CODE_SIGN_IDENTITY="${CODE_SIGN_IDENTITY:-IDXR Local}" \
+CODE_SIGN_ENTITLEMENTS="$ROOT/IDXR/IDXR.entitlements" \
+  "$ROOT/scripts/resign-sparkle.sh" "$APP"
+
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")"
 DMG="$ROOT/IDXR-$VERSION.dmg"
 STAGE="$(mktemp -d)"

@@ -1111,7 +1111,7 @@ struct TasksView: View {
                     if editing {
                         NoteFormatBar(
                             bridge: store.bridge,
-                            dateText: task.modified.formatted(date: .abbreviated, time: .shortened),
+                            dateText: task.modified.idxrStamp,
                             onDone: { store.requestCollapse() }
                         )
                     }

@@ -598,7 +598,7 @@ struct PasswordsView: View {
         var lines = ["Group,Label,Username,Password,Modified"]
         for group in displayGroups {
             for item in group.items {
-                let changed = item.updatedAt.formatted(date: .abbreviated, time: .shortened)
+                let changed = item.updatedAt.idxrStamp
                 let fields = [group.name, item.label, item.username, item.password, changed].map(csvField)
                 lines.append(fields.joined(separator: ","))
             }
@@ -859,7 +859,7 @@ private struct PasswordRow: View {
     }
 
     private var changedText: String {
-        item.updatedAt.formatted(date: .abbreviated, time: .shortened)
+        item.updatedAt.idxrStamp
     }
 
     private var modifiedText: String {

@@ -2479,7 +2479,7 @@ struct NoteEditorColumn: View {
     private var editedDate: String {
         let source = store.lockedDeleted.contains { $0.url == store.selectedURL } ? store.lockedDeleted : (store.selectedIsDeleted ? store.deleted : (store.locked.contains { $0.url == store.selectedURL } ? store.locked : store.notes))
         let date = source.first { $0.url == store.selectedURL }?.modified ?? Date()
-        return date.formatted(date: .long, time: .shortened)
+        return date.idxrStamp
     }
 }
 
@@ -2829,7 +2829,7 @@ private final class DetachedNote: ObservableObject {
             isCSV = NotesStore.shared.noteIsCSV(url)
         }
         let match = NotesStore.shared.notes.first { $0.url == url } ?? NotesStore.shared.locked.first { $0.url == url }
-        dateText = (match?.modified ?? Date()).formatted(date: .long, time: .shortened)
+        dateText = (match?.modified ?? Date()).idxrStamp
     }
 
     func adoptStoredTitle() {
@@ -2863,7 +2863,7 @@ private final class DetachedNote: ObservableObject {
         saveTask = nil
         if NotesStore.shared.noteIsSealed(url), NotesStore.shared.revealedURL != url { return }
         NotesStore.shared.saveDetached(text, url: url)
-        dateText = Date().formatted(date: .long, time: .shortened)
+        dateText = Date().idxrStamp
     }
 }
 

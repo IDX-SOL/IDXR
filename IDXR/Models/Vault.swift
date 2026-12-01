@@ -31,3 +31,13 @@ struct PasswordItem: Codable, Equatable, Identifiable {
     var password: String
     var updatedAt: Date
 }
+
+extension Date {
+    /// Short month, no "at": `30 Nov 2026 12:20 PM`
+    var idxrStamp: String {
+        let formatter = DateFormatter()
+        formatter.locale = .current
+        formatter.dateFormat = "d MMM yyyy h:mm a"
+        return formatter.string(from: self)
+    }
+}

@@ -76,7 +76,7 @@ let body = NSAttributedString(
     1. Drag IDXR into Applications, then open it from Applications.
     2. If macOS blocks it, click Done (not Move to Trash).
     3. Open System Settings → Privacy & Security.
-    4. Click Open Anyway next to IDXR, then confirm Open.
+    4. Scroll down, click Open Anyway next to IDXR, then confirm Open.
     """,
     attributes: bodyAttrs
 )

@@ -5,9 +5,18 @@ IDXR is a lightweight, offline Mac app for **passwords**, **notes**, **tasks**, 
 ## Download
 
 1. Open the latest release: [Releases](https://github.com/IDX-SOL/IDXR/releases/latest)
-2. Download `IDXR-x.y.dmg` (or the `.zip` if that is what the release provides)
-3. Open the disk image and drag **IDXR** into **Applications**
-4. On first launch, macOS may ask you to allow an unidentified developer — right‑click the app → **Open**, then confirm
+2. Download `IDXR-x.y.dmg`
+3. Open the disk image and drag **IDXR** into **Applications**, then open it from Applications
+
+### First open on macOS (security warning)
+
+macOS may show a security warning the first time — that is normal for this build.
+
+1. If macOS blocks it, click **Done** (not Move to Trash).
+2. Open **System Settings → Privacy & Security**.
+3. Scroll down, click **Open Anyway** next to IDXR, then confirm **Open**.
+
+You can also right‑click the app in Finder → **Open** → **Open**.
 
 Your vault starts empty. Data already on another Mac never ships inside the download.
 

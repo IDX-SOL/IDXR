@@ -1,8 +1,10 @@
 import AppKit
 import Foundation
 
-let pointsW: CGFloat = 620
-let pointsH: CGFloat = 420
+// AppKit bitmap: y=0 at bottom.
+// Top ~55% = icons + arrow. Bottom ~40% = Gatekeeper help only.
+let pointsW: CGFloat = 640
+let pointsH: CGFloat = 520
 let scale: CGFloat = 2
 
 guard CommandLine.arguments.count > 1 else {
@@ -33,28 +35,36 @@ NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
 NSColor(srgbRed: 0.945, green: 0.945, blue: 0.95, alpha: 1).setFill()
 NSRect(x: 0, y: 0, width: pointsW, height: pointsH).fill()
 
-// Drag arrow between app and Applications icons (upper half)
+// Help panel stays in the lower band (below Finder icon labels).
+let helpPanelHeight: CGFloat = 190
+let helpPanelY: CGFloat = 20
+let helpPanel = NSRect(x: 28, y: helpPanelY, width: pointsW - 56, height: helpPanelHeight)
+
+NSColor(srgbRed: 0.92, green: 0.92, blue: 0.935, alpha: 1).setFill()
+let panelPath = NSBezierPath(roundedRect: helpPanel, xRadius: 12, yRadius: 12)
+panelPath.fill()
+
 let arrow = NSBezierPath()
 let centerX = pointsW / 2
-let centerY: CGFloat = 250
+let centerY: CGFloat = 355
 NSColor(srgbRed: 0.62, green: 0.62, blue: 0.66, alpha: 1).setStroke()
 arrow.lineWidth = 5
 arrow.lineCapStyle = .round
 arrow.lineJoinStyle = .round
-arrow.move(to: NSPoint(x: centerX - 34, y: centerY))
-arrow.line(to: NSPoint(x: centerX + 26, y: centerY))
-arrow.move(to: NSPoint(x: centerX + 8, y: centerY + 18))
-arrow.line(to: NSPoint(x: centerX + 28, y: centerY))
-arrow.line(to: NSPoint(x: centerX + 8, y: centerY - 18))
+arrow.move(to: NSPoint(x: centerX - 40, y: centerY))
+arrow.line(to: NSPoint(x: centerX + 32, y: centerY))
+arrow.move(to: NSPoint(x: centerX + 12, y: centerY + 18))
+arrow.line(to: NSPoint(x: centerX + 34, y: centerY))
+arrow.line(to: NSPoint(x: centerX + 12, y: centerY - 18))
 arrow.stroke()
 
 let titleAttrs: [NSAttributedString.Key: Any] = [
     .font: NSFont.systemFont(ofSize: 13, weight: .semibold),
-    .foregroundColor: NSColor(srgbRed: 0.22, green: 0.22, blue: 0.25, alpha: 1),
+    .foregroundColor: NSColor(srgbRed: 0.16, green: 0.16, blue: 0.20, alpha: 1),
 ]
 let bodyAttrs: [NSAttributedString.Key: Any] = [
-    .font: NSFont.systemFont(ofSize: 11, weight: .regular),
-    .foregroundColor: NSColor(srgbRed: 0.35, green: 0.35, blue: 0.40, alpha: 1),
+    .font: NSFont.systemFont(ofSize: 12, weight: .regular),
+    .foregroundColor: NSColor(srgbRed: 0.28, green: 0.28, blue: 0.32, alpha: 1),
 ]
 
 let title = NSAttributedString(
@@ -71,10 +81,19 @@ let body = NSAttributedString(
     attributes: bodyAttrs
 )
 
-let pad: CGFloat = 28
-let textTop: CGFloat = 118
-title.draw(in: NSRect(x: pad, y: textTop - 4, width: pointsW - pad * 2, height: 20))
-body.draw(in: NSRect(x: pad, y: 18, width: pointsW - pad * 2, height: textTop - 28))
+let textPad: CGFloat = 18
+title.draw(in: NSRect(
+    x: helpPanel.minX + textPad,
+    y: helpPanel.maxY - 34,
+    width: helpPanel.width - textPad * 2,
+    height: 20
+))
+body.draw(in: NSRect(
+    x: helpPanel.minX + textPad,
+    y: helpPanel.minY + 14,
+    width: helpPanel.width - textPad * 2,
+    height: helpPanel.height - 52
+))
 
 NSGraphicsContext.restoreGraphicsState()
 

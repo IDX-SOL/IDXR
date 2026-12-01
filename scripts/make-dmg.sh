@@ -71,15 +71,16 @@ tell application "Finder"
     set current view of container window to icon view
     set toolbar visible of container window to false
     set statusbar visible of container window to false
-    set the bounds of container window to {200, 100, 820, 520}
+    set the bounds of container window to {160, 60, 800, 580}
     set viewOptions to the icon view options of container window
     set arrangement of viewOptions to not arranged
     set icon size of viewOptions to 128
-    set text size of viewOptions to 13
+    set text size of viewOptions to 12
     set shows item info of viewOptions to false
     set background picture of viewOptions to file ".background:background.png"
-    set position of item "IDXR.app" of container window to {150, 280}
-    set position of item "Applications" of container window to {470, 280}
+    -- Icons stay high so labels clear the help panel at the bottom.
+    set position of item "IDXR.app" of container window to {160, 120}
+    set position of item "Applications" of container window to {480, 120}
     my hideExtras()
     close
     delay 1
@@ -88,10 +89,11 @@ tell application "Finder"
     set viewOptions to the icon view options of container window
     set arrangement of viewOptions to not arranged
     set icon size of viewOptions to 128
+    set text size of viewOptions to 12
     set shows item info of viewOptions to false
     set background picture of viewOptions to file ".background:background.png"
-    set position of item "IDXR.app" of container window to {150, 280}
-    set position of item "Applications" of container window to {470, 280}
+    set position of item "IDXR.app" of container window to {160, 120}
+    set position of item "Applications" of container window to {480, 120}
     my hideExtras()
     update without registering applications
     delay 2

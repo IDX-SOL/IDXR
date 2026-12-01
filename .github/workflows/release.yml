@@ -45,6 +45,14 @@ jobs:
           APPCAST="dist/update/appcast.xml"
           test -f "$ZIP"
           test -f "$APPCAST"
+
+          # Keep only the newest release: delete every prior release + tag.
+          while read -r old_tag; do
+            [[ -z "$old_tag" || "$old_tag" == "$TAG" ]] && continue
+            echo "Deleting previous release $old_tag"
+            gh release delete "$old_tag" --yes --cleanup-tag || true
+          done < <(gh release list --limit 100 --json tagName --jq '.[].tagName')
+
           gh release create "$TAG" \
             --title "IDXR $VERSION" \
             --notes "IDXR $VERSION. Install from the DMG for first-time setup, or press Update in the app sidebar." \

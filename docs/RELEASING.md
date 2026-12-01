@@ -25,7 +25,7 @@ git tag v1.2
 git push origin v1.2
 ```
 
-4. GitHub Actions builds a clean Release zip, Sparkle-signs it, writes `appcast.xml`, and uploads both to the GitHub Release.
+4. GitHub Actions builds a clean Release zip, Sparkle-signs it, writes `appcast.xml`, **deletes every previous GitHub release**, and publishes only this one.
 5. Optionally build a first-install DMG locally (keeps your usual signing identity):
 
 ```bash
@@ -35,12 +35,14 @@ gh release upload "v1.2" "IDXR-1.2.dmg"
 
 Users who already have an update-capable build will see **Update** in the sidebar once the release assets are live.
 
-## Local update package (without CI)
+## Local publish (without CI)
+
+Builds, signs, deletes previous releases, and uploads the new one:
 
 ```bash
 export SPARKLE_PRIVATE_KEY_FILE="$PWD/.sparkle/ed25519-private.key"
-./scripts/make-update.sh
-# then: gh release create vX.Y dist/update/IDXR-X.Y.zip dist/update/appcast.xml
+./scripts/make-dmg.sh          # optional first-install DMG
+./scripts/publish-release.sh
 ```
 
 ## Security checklist

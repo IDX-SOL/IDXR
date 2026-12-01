@@ -121,66 +121,99 @@ struct RootView: View {
 
     private var sidebar: some View {
         VStack(spacing: 0) {
-            List(selection: sectionSelection) {
-                Label("Passwords", systemImage: "key.fill")
-                    .tag(AppSection.passwords)
-                Label("Notes", systemImage: "note.text")
-                    .tag(AppSection.notes)
-                Label("Tasks", systemImage: "checkmark.circle")
-                    .tag(AppSection.tasks)
+            VStack(spacing: 2) {
+                sidebarItem(.passwords, title: "Passwords", systemImage: "key.fill")
+                sidebarItem(.notes, title: "Notes", systemImage: "note.text")
+                sidebarItem(.tasks, title: "Tasks", systemImage: "checkmark.circle")
                 if notes.hasLockedSection {
-                    Label("Locked Notes", systemImage: "lock.fill")
-                        .tag(AppSection.locked)
+                    sidebarItem(.locked, title: "Locked Notes", systemImage: "lock.fill")
                 }
             }
-            .listStyle(.sidebar)
+            .padding(.horizontal, 10)
+            .padding(.top, 8)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
 
             if updater.updateAvailable || updater.isInstalling {
-                Divider()
                 Button {
                     updater.checkForUpdates()
                 } label: {
-                    HStack(spacing: 8) {
+                    HStack(spacing: 7) {
                         if updater.isInstalling {
                             ProgressView()
                                 .controlSize(.small)
+                                .tint(.white)
                         } else {
-                            Image(systemName: "arrow.down.circle")
+                            Image(systemName: "icloud.and.arrow.down")
                         }
                         Text(updater.isInstalling ? "Updating…" : "Update")
-                        Spacer(minLength: 0)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .contentShape(Rectangle())
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+                    .padding(.horizontal, 12)
+                    .background(Color.blue, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
                 .buttonStyle(.plain)
+                .padding(.horizontal, 14)
+                .padding(.top, 4)
+                .padding(.bottom, 14)
                 .disabled(!updater.canCheckForUpdates && !updater.isInstalling)
             }
         }
         .navigationSplitViewColumnWidth(min: 180, ideal: 220, max: 320)
     }
 
-    private var sectionSelection: Binding<AppSection> {
-        Binding(
-            get: { section },
-            set: { newValue in
-                guard newValue != section else { return }
-                if newValue == .locked {
-                    guard !admittingLocked else { return }
-                    admittingLocked = true
-                    Task { @MainActor in
-                        let entered = await notes.admitLockedSection()
-                        admittingLocked = false
-                        if entered {
-                            section = .locked
-                        }
+    private func sidebarItem(_ item: AppSection, title: String, systemImage: String) -> some View {
+        let selected = section == item
+        return Button {
+            selectSection(item)
+        } label: {
+            Label(title, systemImage: systemImage)
+                .foregroundStyle(selected ? Color.white : Color.primary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background {
+                    if selected {
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(Color.accentColor)
                     }
-                    return
                 }
-                section = newValue
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(SidebarTabButtonStyle())
+    }
+
+    private func selectSection(_ newValue: AppSection) {
+        // Same-tab tap exits Trash (List selection never fires for an already-selected row).
+        if newValue == section {
+            if newValue == .notes, notes.showingDeleted {
+                notes.showNotes()
+            } else if newValue == .locked, notes.showingDeleted {
+                notes.showLockedBin(false)
             }
-        )
+            return
+        }
+        if newValue == .locked {
+            guard !admittingLocked else { return }
+            admittingLocked = true
+            Task { @MainActor in
+                let entered = await notes.admitLockedSection()
+                admittingLocked = false
+                if entered {
+                    section = .locked
+                }
+            }
+            return
+        }
+        section = newValue
+    }
+}
+
+private struct SidebarTabButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        // No grey pressed/hover flash — selection highlight is enough.
+        configuration.label
     }
 }

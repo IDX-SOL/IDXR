@@ -14,6 +14,8 @@ struct NoteFile: Identifiable, Hashable {
     var preview: String
     /// True when the note was opened from a CSV file and should stay in columns.
     var isCSV = false
+    /// True when the note was opened from a PEM key/cert file.
+    var isPEM = false
     /// Color behind the note row. Nil means no highlight.
     var tint: NoteRowTint? = nil
 }
@@ -705,6 +707,7 @@ final class NotesStore: ObservableObject {
     @Published var confirmErase = false
     @Published var text = NSAttributedString(string: "")
     @Published private(set) var loadedIsCSV = false
+    @Published private(set) var loadedIsPEM = false
     @Published var status = ""
     /// Bumps when a note is renamed so open note windows pick up the stored name.
     @Published private(set) var titleRevision = 0
@@ -758,6 +761,7 @@ final class NotesStore: ObservableObject {
                 loadedURL = nil
                 text = NSAttributedString(string: "")
                 loadedIsCSV = false
+                loadedIsPEM = false
             }
         }
     }
@@ -847,7 +851,8 @@ final class NotesStore: ObservableObject {
 
     func openFromPanel() {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.rtf, .plainText, .commaSeparatedText]
+        // macOS tags .pem as public.x509-certificate, not plain text.
+        panel.allowedContentTypes = [.rtf, .plainText, .commaSeparatedText, .x509Certificate]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
         panel.canChooseFiles = true
@@ -871,6 +876,7 @@ final class NotesStore: ObservableObject {
                 text = NSAttributedString(string: "")
                 lastSaved = text
                 loadedIsCSV = false
+                loadedIsPEM = false
                 selection = newValue
                 if !holdReveal {
                     revealLocked(single)
@@ -884,11 +890,13 @@ final class NotesStore: ObservableObject {
                 text = loadNote(single)
                 lastSaved = text
                 loadedIsCSV = noteIsCSV(single)
+                loadedIsPEM = noteIsPEM(single)
                 status = "Saved"
             } else {
                 text = NSAttributedString(string: "")
                 lastSaved = text
                 loadedIsCSV = false
+                loadedIsPEM = false
                 status = ""
             }
         }
@@ -991,6 +999,7 @@ final class NotesStore: ObservableObject {
                 text = NSAttributedString(string: "")
                 lastSaved = text
                 loadedIsCSV = false
+                loadedIsPEM = false
             }
             reload()
             if selection.contains(url) || selection.isEmpty {
@@ -1060,6 +1069,7 @@ final class NotesStore: ObservableObject {
                     text = NSAttributedString(string: "")
                     lastSaved = text
                     loadedIsCSV = false
+                    loadedIsPEM = false
                 }
                 reload()
                 select(nextURL)
@@ -1156,6 +1166,41 @@ final class NotesStore: ObservableObject {
         }
     }
 
+    func exportPEM(_ url: URL) {
+        flushSave()
+        let source: NSAttributedString
+        if loadedURL == url {
+            source = text
+        } else {
+            do {
+                source = try readStoredNote(url).text
+            } catch {
+                status = "Unable to export"
+                return
+            }
+        }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "pem") ?? .plainText]
+        panel.canCreateDirectories = true
+        panel.nameFieldStringValue = displayTitle(for: url, text: source)
+        panel.prompt = "Export"
+        panel.title = "Export PEM"
+        guard panel.runModal() == .OK, let destination = panel.url else { return }
+        var pem = source.string
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+        if !pem.isEmpty, !pem.hasSuffix("\n") {
+            pem += "\n"
+        }
+        do {
+            try pem.write(to: destination, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: destination.path)
+            NSWorkspace.shared.activateFileViewerSelecting([destination])
+        } catch {
+            status = "Unable to export"
+        }
+    }
+
     func deleteSelection() {
         guard !selection.isEmpty else { return }
         if showingDeleted {
@@ -1222,6 +1267,7 @@ final class NotesStore: ObservableObject {
             }
             loadedURL = nil
             loadedIsCSV = false
+            loadedIsPEM = false
             reload()
             select(nil)
             finishUndoStep()
@@ -1420,12 +1466,14 @@ final class NotesStore: ObservableObject {
                 text = fresh
                 lastSaved = fresh
                 loadedIsCSV = noteIsCSV(loadedURL)
+                loadedIsPEM = noteIsPEM(loadedURL)
             } else {
                 self.loadedURL = nil
                 revealedURL = nil
                 text = NSAttributedString(string: "")
                 lastSaved = text
                 loadedIsCSV = false
+                loadedIsPEM = false
             }
         }
     }
@@ -1441,13 +1489,16 @@ final class NotesStore: ObservableObject {
             select(url)
             return
         }
-        let csv = url.pathExtension.lowercased() == "csv"
+        let extensionName = url.pathExtension.lowercased()
+        let csv = extensionName == "csv"
+        let pem = extensionName == "pem"
         let loaded: NSAttributedString
-        if csv {
+        if csv || pem {
             let raw = (try? String(contentsOf: url, encoding: .utf8))
                 ?? (try? String(contentsOf: url, encoding: .utf16))
                 ?? ""
-            loaded = NSAttributedString(string: NoteCSV.normalized(raw), attributes: [
+            let body = csv ? NoteCSV.normalized(raw) : raw
+            loaded = NSAttributedString(string: body, attributes: [
                 .font: NSFont.monospacedSystemFont(ofSize: 13, weight: .regular),
             ])
         } else {
@@ -1459,8 +1510,9 @@ final class NotesStore: ObservableObject {
             try storeNote(
                 loaded,
                 to: destination,
-                title: csv ? url.deletingPathExtension().lastPathComponent : nil,
-                csv: csv
+                title: (csv || pem) ? url.deletingPathExtension().lastPathComponent : nil,
+                csv: csv,
+                pem: pem
             )
             showingDeleted = false
             reload()
@@ -1495,8 +1547,9 @@ final class NotesStore: ObservableObject {
                     customTitle: read.title,
                     pinned: read.pinned,
                     modified: modified,
-                    preview: sealed ? "Locked" : (read.csv ? NoteCSV.preview(read.text.string) : notePreview(read.text, namedSeparately: read.title != nil)),
+                    preview: sealed ? "Locked" : noteListPreview(read),
                     isCSV: read.csv,
+                    isPEM: read.pem,
                     tint: read.tint
                 )
             }
@@ -1521,9 +1574,13 @@ final class NotesStore: ObservableObject {
             guard let index = items.firstIndex(where: { $0.url == url }) else { return false }
             let custom = items[index].customTitle
             items[index].title = custom ?? noteHeading(source)
-            items[index].preview = items[index].isCSV
-                ? NoteCSV.preview(source.string)
-                : notePreview(source, namedSeparately: custom != nil)
+            if items[index].isCSV {
+                items[index].preview = NoteCSV.preview(source.string)
+            } else if items[index].isPEM {
+                items[index].preview = pemPreview(source.string)
+            } else {
+                items[index].preview = notePreview(source, namedSeparately: custom != nil)
+            }
             if touchDate { items[index].modified = Date() }
             return true
         }
@@ -1552,6 +1609,7 @@ final class NotesStore: ObservableObject {
                 title: customTitle(of: url),
                 pinned: isPinned(url),
                 csv: noteIsCSV(url),
+                pem: noteIsPEM(url),
                 tint: .some(next)
             )
             if let modified {
@@ -1683,6 +1741,7 @@ final class NotesStore: ObservableObject {
             text = loaded.text
             lastSaved = loaded.text
             loadedIsCSV = loaded.csv
+            loadedIsPEM = loaded.pem
             revealedURL = url
             noteUnlock = .locked
             status = "Saved"
@@ -1778,15 +1837,19 @@ final class NotesStore: ObservableObject {
         readStored(url).csv
     }
 
+    func noteIsPEM(_ url: URL) -> Bool {
+        readStored(url).pem
+    }
+
     private func loadNote(_ url: URL) -> NSAttributedString {
         readStored(url).text
     }
 
-    private func readStored(_ url: URL) -> (text: NSAttributedString, title: String?, pinned: Bool, csv: Bool, tint: NoteRowTint?) {
-        (try? readStoredNote(url)) ?? (NSAttributedString(string: "", attributes: Self.typingAttributes), nil, false, false, nil)
+    private func readStored(_ url: URL) -> (text: NSAttributedString, title: String?, pinned: Bool, csv: Bool, pem: Bool, tint: NoteRowTint?) {
+        (try? readStoredNote(url)) ?? (NSAttributedString(string: "", attributes: Self.typingAttributes), nil, false, false, false, nil)
     }
 
-    private func readStoredNote(_ url: URL) throws -> (text: NSAttributedString, title: String?, pinned: Bool, csv: Bool, tint: NoteRowTint?) {
+    private func readStoredNote(_ url: URL) throws -> (text: NSAttributedString, title: String?, pinned: Bool, csv: Bool, pem: Bool, tint: NoteRowTint?) {
         try Self.parseNote(plainData(at: url))
     }
 
@@ -1797,7 +1860,7 @@ final class NotesStore: ObservableObject {
         return try NoteCipher.open(data, key: noteKey)
     }
 
-    private static func parseNote(_ data: Data) throws -> (text: NSAttributedString, title: String?, pinned: Bool, csv: Bool, tint: NoteRowTint?) {
+    private static func parseNote(_ data: Data) throws -> (text: NSAttributedString, title: String?, pinned: Bool, csv: Bool, pem: Bool, tint: NoteRowTint?) {
         let fallback = NSAttributedString(string: "", attributes: typingAttributes)
         if data.starts(with: Data("{\\rtf".utf8)) {
             var document: NSDictionary?
@@ -1812,14 +1875,15 @@ final class NotesStore: ObservableObject {
                     cleanedTitle(document),
                     keywords.contains(pinKeyword),
                     keywords.contains(csvKeyword),
+                    keywords.contains(pemKeyword),
                     NoteRowTint.matching(keywords)
                 )
             }
         }
         if let plain = String(data: data, encoding: .utf8) {
-            return (NSAttributedString(string: plain, attributes: typingAttributes), nil, false, false, nil)
+            return (NSAttributedString(string: plain, attributes: typingAttributes), nil, false, false, false, nil)
         }
-        if data.isEmpty { return (fallback, nil, false, false, nil) }
+        if data.isEmpty { return (fallback, nil, false, false, false, nil) }
         throw VaultError.unreadable
     }
 
@@ -1831,6 +1895,7 @@ final class NotesStore: ObservableObject {
 
     private static let pinKeyword = "idxr-pin"
     private static let csvKeyword = "idxr-csv"
+    private static let pemKeyword = "idxr-pem"
 
     private static func documentKeywords(_ document: NSDictionary?) -> [String] {
         guard let keywords = document?[NSAttributedString.DocumentAttributeKey.keywords] else { return [] }
@@ -1847,10 +1912,11 @@ final class NotesStore: ObservableObject {
         documentKeywords(document).contains(csvKeyword)
     }
 
-    private func storeNote(_ text: NSAttributedString, to url: URL, title: String? = nil, pinned: Bool? = nil, csv: Bool? = nil, tint: NoteRowTint?? = nil) throws {
+    private func storeNote(_ text: NSAttributedString, to url: URL, title: String? = nil, pinned: Bool? = nil, csv: Bool? = nil, pem: Bool? = nil, tint: NoteRowTint?? = nil) throws {
         let existing = readStored(url)
         let keepPinned = pinned ?? (pinnedFlag(of: url) ?? existing.pinned)
         let keepCSV = csv ?? existing.csv
+        let keepPEM = pem ?? existing.pem
         let keepTint = tint ?? existing.tint
         let cleaned = NoteInk.removingAutomaticForeground(text)
         let range = NSRange(location: 0, length: cleaned.length)
@@ -1863,6 +1929,7 @@ final class NotesStore: ObservableObject {
         var keywords: [String] = []
         if keepPinned { keywords.append(Self.pinKeyword) }
         if keepCSV { keywords.append(Self.csvKeyword) }
+        if keepPEM { keywords.append(Self.pemKeyword) }
         if let keepTint { keywords.append(keepTint.keyword) }
         if !keywords.isEmpty {
             attributes[.keywords] = keywords
@@ -1892,6 +1959,29 @@ private func noteHeading(_ text: NSAttributedString) -> String {
         .map(String.init)?
         .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     return line.isEmpty ? "Untitled" : line
+}
+
+private func noteListPreview(_ read: (text: NSAttributedString, title: String?, pinned: Bool, csv: Bool, pem: Bool, tint: NoteRowTint?)) -> String {
+    if read.csv { return NoteCSV.preview(read.text.string) }
+    if read.pem { return pemPreview(read.text.string) }
+    return notePreview(read.text, namedSeparately: read.title != nil)
+}
+
+private func pemPreview(_ text: String) -> String {
+    let line = text
+        .replacingOccurrences(of: "\r\n", with: "\n")
+        .replacingOccurrences(of: "\r", with: "\n")
+        .split(separator: "\n", omittingEmptySubsequences: false)
+        .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        .first { !$0.isEmpty } ?? ""
+    if line.uppercased().hasPrefix("-----BEGIN ") {
+        let kind = line
+            .dropFirst("-----BEGIN ".count)
+            .prefix { $0 != "-" }
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return kind.isEmpty ? "PEM file" : "PEM · \(kind)"
+    }
+    return line.isEmpty ? "PEM file" : line
 }
 
 private func notePreview(_ text: NSAttributedString, namedSeparately: Bool = false) -> String {
@@ -1942,6 +2032,9 @@ private struct LockedNoteMenu: ViewModifier {
         })
         menu.addItem(ActionMenuItem("Export CSV", symbol: "tablecells") {
             store.exportCSV(note.url)
+        })
+        menu.addItem(ActionMenuItem("Export PEM", symbol: "key") {
+            store.exportPEM(note.url)
         })
         menu.addItem(.separator())
         menu.addItem(ActionMenuItem("Delete Note", symbol: "trash") {
@@ -2078,6 +2171,23 @@ struct NotesListColumn: View {
                                 Text(note.title)
                                     .font(.body.weight(.semibold))
                                     .lineLimit(1)
+                                if note.isPEM {
+                                    Text("PEM")
+                                        .font(.caption2.weight(.semibold))
+                                        .foregroundStyle(.secondary)
+                                        .padding(.horizontal, 5)
+                                        .padding(.vertical, 1)
+                                        .background(Color.primary.opacity(0.08), in: Capsule())
+                                        .accessibilityLabel("PEM file")
+                                } else if note.isCSV {
+                                    Text("CSV")
+                                        .font(.caption2.weight(.semibold))
+                                        .foregroundStyle(.secondary)
+                                        .padding(.horizontal, 5)
+                                        .padding(.vertical, 1)
+                                        .background(Color.primary.opacity(0.08), in: Capsule())
+                                        .accessibilityLabel("CSV file")
+                                }
                                 Spacer(minLength: 4)
                                 if note.pinned {
                                     Image(systemName: "pin.fill")
@@ -2232,6 +2342,9 @@ struct NotesListColumn: View {
         })
         menu.addItem(ActionMenuItem("Export CSV", symbol: "tablecells") {
             store.exportCSV(note.url)
+        })
+        menu.addItem(ActionMenuItem("Export PEM", symbol: "key") {
+            store.exportPEM(note.url)
         })
         return menu
     }
@@ -2441,7 +2554,8 @@ struct NoteEditorColumn: View {
                         bridge: store.bridge,
                         dateText: editedDate,
                         showsRestore: store.selectedIsDeleted,
-                        plain: store.loadedIsCSV,
+                        plain: store.loadedIsCSV || store.loadedIsPEM,
+                        formatLabel: store.loadedIsPEM ? "PEM" : (store.loadedIsCSV ? "CSV" : nil),
                         onRestore: store.restoreSelection
                     )
                     if store.loadedIsCSV {
@@ -2488,6 +2602,8 @@ struct NoteFormatBar: View {
     var dateText: String
     var showsRestore = false
     var plain = false
+    /// Shown next to the date for imported formats (CSV, PEM).
+    var formatLabel: String? = nil
     var onRestore: () -> Void = {}
     var onDone: (() -> Void)? = nil
     @State private var openTray: ColorTray?
@@ -2526,6 +2642,14 @@ struct NoteFormatBar: View {
                     .help("Done")
                     .accessibilityLabel("Done")
                 }
+            } else if let formatLabel {
+                Text(formatLabel)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(Color.primary.opacity(0.08), in: Capsule())
+                    .accessibilityLabel("\(formatLabel) file")
             }
 
             Spacer(minLength: 8)
@@ -2780,7 +2904,12 @@ struct NoteWindow: View {
                 LockedNotePrompt(store: notes, url: url)
             } else {
                 VStack(spacing: 0) {
-                    NoteFormatBar(bridge: model.bridge, dateText: model.dateText, plain: model.isCSV)
+                    NoteFormatBar(
+                        bridge: model.bridge,
+                        dateText: model.dateText,
+                        plain: model.isCSV || model.isPEM,
+                        formatLabel: model.isPEM ? "PEM" : (model.isCSV ? "CSV" : nil)
+                    )
                     if model.isCSV {
                         CSVNoteGrid(text: model.text) { updated in
                             model.textChanged(updated)
@@ -2814,6 +2943,7 @@ private final class DetachedNote: ObservableObject {
     @Published var title: String
     @Published var dateText: String
     @Published var isCSV: Bool
+    @Published var isPEM: Bool
     private var saveTask: Task<Void, Never>?
 
     init(url: URL) {
@@ -2822,11 +2952,13 @@ private final class DetachedNote: ObservableObject {
             text = NSAttributedString(string: "")
             title = "Locked Note"
             isCSV = false
+            isPEM = false
         } else {
             let loaded = NotesStore.shared.contents(of: url)
             text = loaded
             title = NotesStore.shared.displayTitle(for: url, text: loaded)
             isCSV = NotesStore.shared.noteIsCSV(url)
+            isPEM = NotesStore.shared.noteIsPEM(url)
         }
         let match = NotesStore.shared.notes.first { $0.url == url } ?? NotesStore.shared.locked.first { $0.url == url }
         dateText = (match?.modified ?? Date()).idxrStamp
@@ -2843,6 +2975,7 @@ private final class DetachedNote: ObservableObject {
         text = loaded
         title = NotesStore.shared.displayTitle(for: url, text: loaded)
         isCSV = NotesStore.shared.noteIsCSV(url)
+        isPEM = NotesStore.shared.noteIsPEM(url)
     }
 
     func textChanged(_ value: NSAttributedString) {

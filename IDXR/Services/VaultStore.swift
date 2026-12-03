@@ -402,6 +402,16 @@ final class VaultSession: ObservableObject {
         }
     }
 
+    /// Moves a whole group (name + passwords) one step up or down among the other groups.
+    func moveGroup(_ groupID: UUID, down: Bool) {
+        mutate { vault in
+            guard let index = vault.groups.firstIndex(where: { $0.id == groupID }) else { return }
+            let target = down ? index + 1 : index - 1
+            guard vault.groups.indices.contains(target) else { return }
+            vault.groups.swapAt(index, target)
+        }
+    }
+
     /// Removes the group name. Passwords stay on this Mac and can be put in a group from Edit.
     func releaseGroup(_ id: UUID) {
         mutate { vault in

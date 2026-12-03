@@ -6,6 +6,7 @@ private final class PasswordChrome: ObservableObject {
     @Published var textScale: CGFloat = 1
     @Published var selectedGroupID: UUID?
     var draggedItemID: UUID?
+    var draggedGroupID: UUID?
     var lastDrop: String?
     var dragSteps = 0
     var dragStride: CGFloat = 0
@@ -318,6 +319,15 @@ struct PasswordsView: View {
             }
             .contentShape(Rectangle())
             .passwordHit(id: row.id, isGroup: true, groupID: row.groupID, itemID: nil)
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 4, coordinateSpace: .named("passwordList"))
+                    .onChanged { value in
+                        followGroupDrag(group.id, at: value.location.y, from: value.startLocation.y)
+                    }
+                    .onEnded { _ in
+                        endListDrag()
+                    }
+            )
             if endsNamedGroup(row) {
                 groupSeparator
             }
@@ -331,11 +341,7 @@ struct PasswordsView: View {
                             followDrag(item.id, at: value.location.y, from: value.startLocation.y)
                         }
                         .onEnded { _ in
-                            session.endDragUndo(moved: chrome.dragSteps != 0)
-                            chrome.draggedItemID = nil
-                            chrome.lastDrop = nil
-                            chrome.dragSteps = 0
-                            chrome.dragStride = 0
+                            endListDrag()
                         }
                 )
             if endsNamedGroup(row) {
@@ -344,7 +350,17 @@ struct PasswordsView: View {
         }
     }
 
+    private func endListDrag() {
+        session.endDragUndo(moved: chrome.dragSteps != 0)
+        chrome.draggedItemID = nil
+        chrome.draggedGroupID = nil
+        chrome.lastDrop = nil
+        chrome.dragSteps = 0
+        chrome.dragStride = 0
+    }
+
     private func followDrag(_ itemID: UUID, at y: CGFloat, from start: CGFloat) {
+        guard chrome.draggedGroupID == nil else { return }
         chrome.draggedItemID = itemID
         if chrome.dragStride == 0 {
             let height = chrome.rowHits.first { $0.itemID == itemID }?.height ?? (28 * chrome.textScale)
@@ -373,6 +389,51 @@ struct PasswordsView: View {
         if moved {
             chrome.dragSteps += movingDown ? 1 : -1
         }
+    }
+
+    private func followGroupDrag(_ groupID: UUID, at y: CGFloat, from start: CGFloat) {
+        guard chrome.draggedItemID == nil else { return }
+        chrome.draggedGroupID = groupID
+        if chrome.dragStride == 0 {
+            chrome.dragStride = max(groupBlockHeight(groupID), 28 * chrome.textScale)
+        }
+        guard session.vault.groups.contains(where: { $0.id == groupID }) else { return }
+        let distance = y - start
+        let lead = min(10, chrome.dragStride * 0.18)
+        guard abs(distance) >= lead else { return }
+        let steps = 1 + Int((abs(distance) - lead) / chrome.dragStride)
+        let wanted = distance < 0 ? -steps : steps
+        guard wanted != chrome.dragSteps else { return }
+        let movingDown = wanted > chrome.dragSteps
+        if chrome.dragSteps == 0 {
+            session.beginDragUndo()
+        }
+        if dropGroup(groupID, down: movingDown) {
+            chrome.dragSteps += movingDown ? 1 : -1
+        }
+    }
+
+    private func groupBlockHeight(_ groupID: UUID) -> CGFloat {
+        let hits = chrome.rowHits.filter { $0.groupID == groupID }
+        guard let minY = hits.map(\.minY).min(), let maxY = hits.map(\.maxY).max() else {
+            return 36 * chrome.textScale
+        }
+        return max(maxY - minY, 28 * chrome.textScale)
+    }
+
+    @discardableResult
+    private func dropGroup(_ groupID: UUID, down: Bool) -> Bool {
+        guard let index = session.vault.groups.firstIndex(where: { $0.id == groupID }) else { return false }
+        let target = down ? index + 1 : index - 1
+        guard session.vault.groups.indices.contains(target) else { return false }
+        let neighbor = session.vault.groups[target].id
+        let slot = "group|\(groupID)|\(neighbor)|\(down)"
+        guard chrome.lastDrop != slot else { return false }
+        chrome.lastDrop = slot
+        withAnimation(.spring(response: 0.38, dampingFraction: 0.9)) {
+            session.moveGroup(groupID, down: down)
+        }
+        return true
     }
 
     @discardableResult
@@ -491,7 +552,7 @@ struct PasswordsView: View {
                 chrome.selectedGroupID = group.id
                 NSApp.keyWindow?.makeFirstResponder(nil)
             }
-            .help("Double-click to rename. Press Delete to clear the group name. Drag a password under this name to add it to the group.")
+            .help("Double-click to rename. Press Delete to clear the group name. Drag the group name to move the group and its passwords. Drag a password under this name to add it to the group.")
     }
 
     private func passwordRow(_ item: PasswordItem, groupName: String, columns: Bool) -> some View {

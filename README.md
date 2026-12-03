@@ -29,8 +29,10 @@ Your vault starts empty. Data already on another Mac never ships inside the down
 
 ### Notes
 - Create rich-text notes (similar to Apple Notes)
-- Right‑click a note for highlight colors
+- Open (⌘O) RTF, text, CSV, or **PEM** files (server keys/certs); PEM notes show a PEM badge
+- Right‑click a note to **Export PEM** (saves the file and reveals it in Finder), Export RTF/CSV, highlight, lock, and more
 - Undo / redo with ⌘Z / ⌘Y (or Ctrl)
+- Use **Locked Notes** for sensitive PEM files
 
 ### Tasks
 - Checklist-style tasks with expand/edit

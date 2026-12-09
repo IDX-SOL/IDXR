@@ -3004,6 +3004,7 @@ struct CSVNoteGrid: View {
     var text: NSAttributedString
     var editable = true
     var detailFocus = 0
+    var onBeginEditing: (() -> Void)? = nil
     var onTextChange: (NSAttributedString) -> Void
     @State private var rows: [[String]] = []
     @State private var appliedFocus = 0
@@ -3092,6 +3093,7 @@ struct CSVNoteGrid: View {
             },
             set: { newValue in
                 guard row < rows.count else { return }
+                onBeginEditing?()
                 while rows[row].count <= column {
                     rows[row].append("")
                 }
@@ -3114,6 +3116,7 @@ struct RichTextEditor: NSViewRepresentable {
     var text: NSAttributedString
     var bridge: EditorBridge
     var editable = true
+    var onBeginEditing: (() -> Void)? = nil
     var onTextChange: (NSAttributedString) -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -3213,6 +3216,10 @@ struct RichTextEditor: NSViewRepresentable {
             if let keyboardObserver {
                 NotificationCenter.default.removeObserver(keyboardObserver)
             }
+        }
+
+        func textDidBeginEditing(_ notification: Notification) {
+            parent.onBeginEditing?()
         }
 
         func textDidChange(_ notification: Notification) {

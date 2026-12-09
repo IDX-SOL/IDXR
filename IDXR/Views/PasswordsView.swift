@@ -789,11 +789,15 @@ private struct PasswordRow: View {
     var onDelete: () -> Void
     @State private var copied: CopiedField?
     @State private var confirmDelete = false
+    /// Compact until pressed; then fields can grow and push the next row down.
+    @State private var expanded = false
 
     private enum CopiedField {
         case username
         case password
     }
+
+    private var fieldLines: Int { expanded ? 12 : 1 }
 
     var body: some View {
         Group {
@@ -801,6 +805,12 @@ private struct PasswordRow: View {
                 wide
             } else {
                 compact
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture {
+            withAnimation(.easeInOut(duration: 0.15)) {
+                expanded.toggle()
             }
         }
         .contextMenu {
@@ -821,14 +831,14 @@ private struct PasswordRow: View {
     }
 
     private var wide: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
+        HStack(alignment: .top, spacing: 12) {
             wrapping(Text(item.label).font(.system(size: 13 * scale, weight: .semibold)))
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-            valueWithCopy(item.username, empty: "—", monospaced: false, field: .username)
+            valueWithCopy(item.username, empty: "—", monospaced: false, field: .username, lines: fieldLines)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-            valueWithCopy(item.password, empty: "—", monospaced: true, field: .password)
+            valueWithCopy(item.password, empty: "—", monospaced: true, field: .password, lines: fieldLines)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             Text(modifiedText)
@@ -841,15 +851,16 @@ private struct PasswordRow: View {
             actionButtons
                 .frame(width: actionWidth * scale, alignment: .trailing)
         }
-        .padding(.vertical, 3)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, expanded ? 6 : 3)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .fixedSize(horizontal: false, vertical: true)
         .background(Color.black.opacity(0.001))
         .contentShape(Rectangle())
     }
 
     private var compact: some View {
         VStack(alignment: .leading, spacing: 1) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+            HStack(alignment: .top, spacing: 8) {
                 wrapping(Text(item.label).font(.system(size: 13 * scale, weight: .semibold)))
                 Spacer(minLength: 8)
                 Text(modifiedText)
@@ -858,12 +869,13 @@ private struct PasswordRow: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
             }
-            valueWithCopy(item.username, empty: "", monospaced: false, field: .username, lines: 2)
-            valueWithCopy(item.password, empty: "—", monospaced: true, field: .password, lines: 4)
+            valueWithCopy(item.username, empty: "", monospaced: false, field: .username, lines: fieldLines)
+            valueWithCopy(item.password, empty: "—", monospaced: true, field: .password, lines: fieldLines)
             actionButtons
         }
-        .padding(.vertical, 3)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, expanded ? 6 : 3)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var actionButtons: some View {
@@ -893,13 +905,15 @@ private struct PasswordRow: View {
     private func valueWithCopy(_ value: String, empty: String, monospaced: Bool, field: CopiedField, lines: Int = 3) -> some View {
         let shown = value.isEmpty ? empty : value
         if !shown.isEmpty || !value.isEmpty {
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
+            HStack(alignment: .top, spacing: 4) {
                 if !shown.isEmpty {
                     Text(shown)
                         .font(.system(size: 13 * scale, design: monospaced ? .monospaced : .default))
                         .foregroundStyle(value.isEmpty ? Color.secondary : Color.primary)
                         .lineLimit(lines)
+                        .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
+                        .frame(minHeight: fieldMinHeight(shown, limit: lines), alignment: .topLeading)
                         .textSelection(.enabled)
                 }
                 if !value.isEmpty {
@@ -916,7 +930,16 @@ private struct PasswordRow: View {
                 }
                 Spacer(minLength: 0)
             }
+            .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    /// Keeps row height in sync with multi-line values (textSelection can undersize layout).
+    private func fieldMinHeight(_ value: String, limit: Int) -> CGFloat {
+        guard limit > 1 else { return 16 * scale }
+        let newlines = value.split(separator: "\n", omittingEmptySubsequences: false).count
+        let count = min(max(newlines, 1), limit)
+        return CGFloat(count) * 16 * scale
     }
 
     private var changedText: String {
@@ -927,11 +950,13 @@ private struct PasswordRow: View {
         "Modified \(changedText)"
     }
 
-    private func wrapping(_ text: Text, lines: Int = 3) -> some View {
+    private func wrapping(_ text: Text) -> some View {
         text
-            .lineLimit(lines)
+            .lineLimit(fieldLines)
+            .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 
     private func copy(_ value: String, field: CopiedField) {

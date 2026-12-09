@@ -223,8 +223,8 @@ final class TasksStore: ObservableObject {
 
     func expand(_ url: URL) {
         selectOnly(url)
+        // Same-task clicks stay open; only another task (or Done) closes the editor.
         if expandedURL == url || editingURL == url {
-            requestCollapse()
             return
         }
         expandedURL = url
@@ -269,11 +269,24 @@ final class TasksStore: ObservableObject {
     }
 
     func edit(_ url: URL, target: TaskEditTarget) {
+        if editingURL == url {
+            focusEdit(target)
+            return
+        }
         editTarget = target
         if target == .details {
             detailFocus += 1
         }
         beginEdit(url)
+    }
+
+    /// Switch subject ↔ details on the task already being edited without collapsing.
+    func focusEdit(_ target: TaskEditTarget) {
+        guard editingURL != nil, editTarget != target else { return }
+        editTarget = target
+        if target == .details {
+            detailFocus += 1
+        }
     }
 
     func textChanged(_ value: NSAttributedString) {
@@ -869,16 +882,18 @@ struct TasksView: View {
                             taskBlock(task)
                         }
                     }
-                }
-                .frame(maxWidth: .infinity, minHeight: page.size.height, alignment: .topLeading)
-                .background {
+
+                    // Only the leftover page below tasks dismisses — never taps inside a task row.
                     Color.clear
+                        .frame(maxWidth: .infinity, minHeight: 120)
+                        .frame(maxHeight: .infinity)
                         .contentShape(Rectangle())
                         .onTapGesture {
                             colorTray = nil
                             store.clearPage()
                         }
                 }
+                .frame(maxWidth: .infinity, minHeight: page.size.height, alignment: .topLeading)
             }
             .defaultScrollAnchor(.top)
             .coordinateSpace(name: "taskList")
@@ -892,6 +907,14 @@ struct TasksView: View {
         .onChange(of: store.editingURL) { _, url in
             guard let url, store.editTarget == .details else { return }
             focusDetails(isCSV: taskItem(url)?.isCSV == true)
+        }
+        .onChange(of: store.editTarget) { _, target in
+            guard store.editingURL != nil, target == .details else { return }
+            focusDetails(isCSV: taskItem(store.editingURL!)?.isCSV == true)
+        }
+        .onChange(of: store.detailFocus) { _, _ in
+            guard store.editingURL != nil, store.editTarget == .details else { return }
+            focusDetails(isCSV: taskItem(store.editingURL!)?.isCSV == true)
         }
         .onAppear { installDeleteMonitor() }
         .onDisappear {
@@ -907,6 +930,7 @@ struct TasksView: View {
 
     private func taskBlock(_ task: TaskItem) -> some View {
         let expanded = store.expandedURL == task.url
+        let editing = store.editingURL == task.url
         return VStack(alignment: .leading, spacing: 0) {
             taskHeader(task)
             if expanded {
@@ -915,8 +939,16 @@ struct TasksView: View {
                     .padding(.bottom, 12)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
+                    .onTapGesture {
+                        // Absorb empty-area taps inside the open task so the page dismisser cannot close it.
+                        colorTray = nil
+                        if editing {
+                            store.focusEdit(.details)
+                        }
+                    }
             }
         }
+        .contentShape(Rectangle())
         .background {
             GeometryReader { proxy in
                 Color.clear.preference(key: TaskHeightKey.self, value: [task.url: proxy.size.height])
@@ -978,13 +1010,20 @@ struct TasksView: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 8) {
-                    if editing {
+                    if editing, store.editTarget == .name {
                         TaskNameField(
                             text: $store.draftTitle,
-                            focused: store.editTarget == .name,
+                            focused: true,
                             onSubmit: { store.requestCollapse() },
                             onEdit: { store.titleChanged() }
                         )
+                    } else if editing {
+                        Text(store.draftTitle)
+                            .lineLimit(1)
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                store.focusEdit(.name)
+                            }
                     } else {
                         Text(task.title)
                             .lineLimit(1)
@@ -1096,9 +1135,17 @@ struct TasksView: View {
         let source = editing ? store.draftText : task.text
         Group {
             if task.isCSV {
-                CSVNoteGrid(text: source, editable: editing, detailFocus: store.detailFocus) { updated in
-                    store.textChanged(updated)
-                }
+                CSVNoteGrid(
+                    text: source,
+                    editable: editing,
+                    detailFocus: store.detailFocus,
+                    onBeginEditing: {
+                        if editing { store.focusEdit(.details) }
+                    },
+                    onTextChange: { updated in
+                        store.textChanged(updated)
+                    }
+                )
                 .frame(maxHeight: 320)
             } else if !editing, TaskText.isEmpty(source) {
                 Text("No additional text")
@@ -1115,9 +1162,17 @@ struct TasksView: View {
                             onDone: { store.requestCollapse() }
                         )
                     }
-                    RichTextEditor(text: source, bridge: store.bridge, editable: editing) { updated in
-                        store.textChanged(updated)
-                    }
+                    RichTextEditor(
+                        text: source,
+                        bridge: store.bridge,
+                        editable: editing,
+                        onBeginEditing: {
+                            if editing { store.focusEdit(.details) }
+                        },
+                        onTextChange: { updated in
+                            store.textChanged(updated)
+                        }
+                    )
                     .frame(height: 200)
                 }
             }
@@ -1301,6 +1356,8 @@ private struct TaskNameField: NSViewRepresentable {
         field.cell?.isScrollable = true
         field.cell?.wraps = false
         field.cell?.usesSingleLineMode = true
+        // Default is true — leaving the subject for the description would fire action and collapse.
+        field.cell?.sendsActionOnEndEditing = false
         field.delegate = context.coordinator
         field.target = context.coordinator
         field.action = #selector(Coordinator.submit(_:))
@@ -1312,20 +1369,29 @@ private struct TaskNameField: NSViewRepresentable {
         if field.currentEditor() == nil, field.stringValue != text {
             field.stringValue = text
         }
-        guard focused else { return }
-        guard field.window?.firstResponder !== field.currentEditor() else { return }
-        if field.window == nil {
-            DispatchQueue.main.async {
-                guard context.coordinator.parent.focused, field.window != nil else { return }
-                field.window?.makeFirstResponder(field)
+        // Only force focus when it newly becomes the edit target — never on every refresh.
+        if focused {
+            if !context.coordinator.didForceFocus {
+                context.coordinator.didForceFocus = true
+                if field.window?.firstResponder !== field.currentEditor() {
+                    if field.window == nil {
+                        DispatchQueue.main.async {
+                            guard context.coordinator.parent.focused, field.window != nil else { return }
+                            field.window?.makeFirstResponder(field)
+                        }
+                    } else {
+                        field.window?.makeFirstResponder(field)
+                    }
+                }
             }
         } else {
-            field.window?.makeFirstResponder(field)
+            context.coordinator.didForceFocus = false
         }
     }
 
     final class Coordinator: NSObject, NSTextFieldDelegate {
         var parent: TaskNameField
+        var didForceFocus = false
 
         init(_ parent: TaskNameField) {
             self.parent = parent
@@ -1335,6 +1401,14 @@ private struct TaskNameField: NSViewRepresentable {
             guard let field = notification.object as? NSTextField else { return }
             parent.text = field.stringValue
             parent.onEdit()
+        }
+
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+            if commandSelector == #selector(NSResponder.insertNewline(_:)) {
+                parent.onSubmit()
+                return true
+            }
+            return false
         }
 
         @objc func submit(_ sender: Any?) {
